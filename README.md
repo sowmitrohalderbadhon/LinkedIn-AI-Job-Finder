@@ -174,7 +174,7 @@ AI Automation · n8n Workflow Design · AI Agents · REST APIs & Webhooks · Bus
 
 # 🌐 Connect With Me
 
-💼 LinkedIn :- https://www.linkedin.com/in/sowmitro-halder-badhon-ai-automation-engineer-85764325a/
+<a>💼 LinkedIn :- https://www.linkedin.com/in/sowmitro-halder-badhon-ai-automation-engineer-85764325a/</a>
 🐙 GitHub :- https://github.com/sowmitrohalderbadhon/sowmitrohalderbadhon
 📧 Email :- sowmitro2235@gmail.com
 
