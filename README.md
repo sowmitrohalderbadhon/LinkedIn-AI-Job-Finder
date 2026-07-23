@@ -1,6 +1,6 @@
 <div align="center">
 
-![Banner](assets/Banner.png)
+![Banner](assets/AI_Job_Analysis.png)
 
 # 💼 LinkedIn AI Job Finder & Smart Job Tracker
 
