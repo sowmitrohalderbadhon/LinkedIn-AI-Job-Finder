@@ -1,0 +1,274 @@
+{
+  "name": "LinkedIn Job Search",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "hours", "hoursInterval": 6 }
+          ]
+        }
+      },
+      "id": "trigger-schedule-001",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 400],
+      "notes": "Runs every 6 hours to search for new jobs"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "keywords",
+              "type": "array",
+              "value": [
+                "AI Automation Engineer",
+                "n8n Developer",
+                "Workflow Automation",
+                "API Integration",
+                "AI Agent Developer"
+              ]
+            },
+            {
+              "id": "a2",
+              "name": "locations",
+              "type": "array",
+              "value": [
+                "Worldwide",
+                "Remote",
+                "United States",
+                "Canada",
+                "United Kingdom",
+                "Germany",
+                "Australia"
+              ]
+            },
+            {
+              "id": "a3",
+              "name": "jobTypes",
+              "type": "array",
+              "value": ["Full Time", "Contract", "Remote"]
+            },
+            {
+              "id": "a4",
+              "name": "experienceLevels",
+              "type": "array",
+              "value": ["Entry", "Mid", "Senior"]
+            },
+            {
+              "id": "a5",
+              "name": "userSkills",
+              "type": "array",
+              "value": [
+                "n8n",
+                "JavaScript",
+                "Python",
+                "REST API",
+                "OpenAI API",
+                "Zapier",
+                "Make.com",
+                "SQL",
+                "Automation Design",
+                "Webhooks"
+              ]
+            },
+            {
+              "id": "a6",
+              "name": "userEmail",
+              "type": "string",
+              "value": "you@example.com"
+            },
+            {
+              "id": "a7",
+              "name": "telegramChatId",
+              "type": "string",
+              "value": "123456789"
+            },
+            {
+              "id": "a8",
+              "name": "whatsappNumber",
+              "type": "string",
+              "value": "+10000000000"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-preferences-002",
+      "name": "Load User Search Preferences",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 400],
+      "notes": "Central config for keywords, locations, job types, experience and user skills"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Build all keyword x location x jobType search query combinations\nconst prefs = $input.first().json;\nconst combos = [];\n\nfor (const keyword of prefs.keywords) {\n  for (const location of prefs.locations) {\n    for (const jobType of prefs.jobTypes) {\n      combos.push({\n        json: {\n          keyword,\n          location,\n          jobType,\n          experienceLevels: prefs.experienceLevels,\n          userSkills: prefs.userSkills,\n          userEmail: prefs.userEmail,\n          telegramChatId: prefs.telegramChatId,\n          whatsappNumber: prefs.whatsappNumber\n        }\n      });\n    }\n  }\n}\n\nreturn combos;"
+      },
+      "id": "code-build-queries-003",
+      "name": "Build Search Queries",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400],
+      "notes": "Generates every keyword/location/jobType combination to search"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.example-job-search.com/v1/linkedin/jobs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "keyword", "value": "={{ $json.keyword }}" },
+            { "name": "location", "value": "={{ $json.location }}" },
+            { "name": "jobType", "value": "={{ $json.jobType }}" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-search-jobs-004",
+      "name": "Search Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 400],
+      "notes": "Replace with a real job search API (JSearch, SerpApi, Apify, etc.) - see SETUP.md Part D",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "job-search-api-cred",
+          "name": "Job Search API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Flatten raw API response into one item per job posting\nconst results = [];\nconst items = $input.all();\n\nfor (const item of items) {\n  const jobs = item.json.jobs || item.json.results || [];\n  for (const job of jobs) {\n    results.push({\n      json: {\n        title: job.title || '',\n        company: job.company_name || job.company || '',\n        companyUrl: job.company_url || '',\n        companyLogo: job.company_logo || '',\n        location: job.location || '',\n        salary: job.salary || 'Not disclosed',\n        employmentType: job.employment_type || '',\n        description: job.description || '',\n        postingDate: job.posted_at || job.date || '',\n        applicationUrl: job.apply_url || job.url || '',\n        rawSkills: job.skills || [],\n        experienceLevel: job.experience_level || '',\n        benefits: job.benefits || [],\n        userSkills: item.json.userSkills,\n        userEmail: item.json.userEmail,\n        telegramChatId: item.json.telegramChatId,\n        whatsappNumber: item.json.whatsappNumber\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "code-extract-info-005",
+      "name": "Extract Job Information",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400],
+      "notes": "Parses raw search results into structured job fields"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Normalize / clean job data\nreturn $input.all().map(item => {\n  const j = item.json;\n  return {\n    json: {\n      ...j,\n      title: (j.title || '').trim(),\n      company: (j.company || '').trim(),\n      location: (j.location || '').trim() || 'Not specified',\n      salary: (j.salary || 'Not disclosed').toString().trim(),\n      description: (j.description || '').replace(/\\s+/g, ' ').trim(),\n      postingDate: j.postingDate ? new Date(j.postingDate).toISOString() : new Date().toISOString(),\n      uniqueId: Buffer.from(`${(j.title||'').toLowerCase()}|${(j.company||'').toLowerCase()}|${(j.applicationUrl||'')}`).toString('base64')\n    }\n  };\n});"
+      },
+      "id": "code-normalize-006",
+      "name": "Normalize Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 400],
+      "notes": "Standardizes text fields, dates, and builds a uniqueId hash for dedupe"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Remove duplicate jobs within this run based on uniqueId\nconst seen = new Set();\nconst deduped = [];\n\nfor (const item of $input.all()) {\n  const id = item.json.uniqueId;\n  if (!seen.has(id)) {\n    seen.add(id);\n    deduped.push(item);\n  }\n}\n\nreturn deduped;"
+      },
+      "id": "code-dedupe-007",
+      "name": "Remove Duplicate Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 400],
+      "notes": "In-run dedupe. Cross-run dedupe is enforced by Airtable/Postgres unique constraint on uniqueId"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "AI Job Analysis",
+          "mode": "list",
+          "cachedResultName": "AI Job Analysis"
+        },
+        "options": {}
+      },
+      "id": "execute-ai-analysis-008",
+      "name": "Hand Off to AI Job Analysis",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1540, 400],
+      "notes": "IMPORTANT: after importing all 3 workflows, open this node and re-select 'AI Job Analysis' from the dropdown so the ID resolves correctly"
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger-023",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 800],
+      "notes": "Catches any failure in this workflow"
+    },
+    {
+      "parameters": {
+        "chatId": "123456789",
+        "text": "=⚠️ *Workflow Error — LinkedIn Job Search*\n\n*Node:* {{ $json.execution.lastNodeExecuted }}\n*Error:* {{ $json.execution.error.message }}\n*Time:* {{ $now.toISO() }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "error-notify-024",
+      "name": "Send Error Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [440, 800],
+      "notes": "Notifies admin via Telegram whenever this workflow fails",
+      "continueOnFail": true,
+      "credentials": {
+        "telegramApi": { "id": "telegram-cred-001", "name": "Telegram account" }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{ "node": "Load User Search Preferences", "type": "main", "index": 0 }]]
+    },
+    "Load User Search Preferences": {
+      "main": [[{ "node": "Build Search Queries", "type": "main", "index": 0 }]]
+    },
+    "Build Search Queries": {
+      "main": [[{ "node": "Search Jobs", "type": "main", "index": 0 }]]
+    },
+    "Search Jobs": {
+      "main": [[{ "node": "Extract Job Information", "type": "main", "index": 0 }]]
+    },
+    "Extract Job Information": {
+      "main": [[{ "node": "Normalize Data", "type": "main", "index": 0 }]]
+    },
+    "Normalize Data": {
+      "main": [[{ "node": "Remove Duplicate Jobs", "type": "main", "index": 0 }]]
+    },
+    "Remove Duplicate Jobs": {
+      "main": [[{ "node": "Hand Off to AI Job Analysis", "type": "main", "index": 0 }]]
+    },
+    "Error Trigger": {
+      "main": [[{ "node": "Send Error Notification", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "meta": { "instanceId": "linkedin-job-search-instance-0001" },
+  "id": "linkedin-job-search-workflow-0001",
+  "tags": [{ "name": "AI" }, { "name": "Job Search" }, { "name": "LinkedIn" }]
+}

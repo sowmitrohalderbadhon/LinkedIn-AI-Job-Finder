@@ -1,0 +1,240 @@
+{
+  "name": "AI Job Analysis",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "exec-trigger-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 400],
+      "notes": "Receives the deduped job list from the 'LinkedIn Job Search' workflow"
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": { "__rl": true, "value": "gpt-4o-mini", "mode": "list" },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert technical recruiter AI. Analyze job postings and return strict JSON only."
+            },
+            {
+              "role": "user",
+              "content": "=Analyze this job posting and return ONLY valid JSON with keys: summary (2-3 sentences), requiredSkills (array of strings), experienceLevel (Entry/Mid/Senior), seniorityNotes (string).\n\nTitle: {{ $json.title }}\nCompany: {{ $json.company }}\nDescription: {{ $json.description }}"
+            }
+          ]
+        },
+        "options": { "temperature": 0.3 }
+      },
+      "id": "openai-analysis-008",
+      "name": "AI Job Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.6,
+      "position": [220, 400],
+      "notes": "Uses OpenAI to summarize job, extract skills, detect seniority",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": { "id": "openai-cred-001", "name": "OpenAI account" }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Parse OpenAI JSON output and merge back with job data\nreturn $input.all().map((item, idx) => {\n  let aiData = { summary: '', requiredSkills: [], experienceLevel: '', seniorityNotes: '' };\n  try {\n    const raw = item.json.message?.content || item.json.text || item.json.content || '{}';\n    const cleaned = raw.replace(/```json|```/g, '').trim();\n    aiData = JSON.parse(cleaned);\n  } catch (e) {\n    aiData.summary = 'AI parsing failed, manual review recommended.';\n  }\n\n  return {\n    json: {\n      ...item.json,\n      aiSummary: aiData.summary,\n      requiredSkills: aiData.requiredSkills || [],\n      aiExperienceLevel: aiData.experienceLevel || 'Not specified',\n      seniorityNotes: aiData.seniorityNotes || ''\n    }\n  };\n});"
+      },
+      "id": "code-extract-skills-009",
+      "name": "Extract Required Skills",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400],
+      "notes": "Parses AI JSON response and extracts the required skills array"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Compare job required skills against user skills\nreturn $input.all().map(item => {\n  const required = (item.json.requiredSkills || []).map(s => s.toLowerCase().trim());\n  const userSkills = (item.json.userSkills || []).map(s => s.toLowerCase().trim());\n\n  const matchedSkills = required.filter(s => userSkills.includes(s));\n  const missingSkills = required.filter(s => !userSkills.includes(s));\n\n  return {\n    json: {\n      ...item.json,\n      matchedSkills,\n      missingSkills\n    }\n  };\n});"
+      },
+      "id": "code-compare-skills-010",
+      "name": "Compare with User Skills",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 400],
+      "notes": "Determines which required skills the user has and which are missing"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Calculate match score (0-100) and priority score\nreturn $input.all().map(item => {\n  const j = item.json;\n  const total = (j.requiredSkills || []).length || 1;\n  const matched = (j.matchedSkills || []).length;\n  const matchScore = Math.round((matched / total) * 100);\n\n  let priority = 'Low';\n  if (matchScore >= 75) priority = 'High';\n  else if (matchScore >= 45) priority = 'Medium';\n\n  const resumeImprovements = (j.missingSkills || []).length > 0\n    ? `Consider highlighting or upskilling in: ${j.missingSkills.join(', ')}`\n    : 'Your skills strongly align with this role.';\n\n  return {\n    json: {\n      ...j,\n      matchScore,\n      priority,\n      resumeImprovements,\n      status: 'New'\n    }\n  };\n});"
+      },
+      "id": "code-match-score-011",
+      "name": "Generate Match Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400],
+      "notes": "Computes percentage match score and priority ranking, plus resume tips"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-high",
+                    "leftValue": "={{ $json.priority }}",
+                    "rightValue": "High",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "High Match"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-medium",
+                    "leftValue": "={{ $json.priority }}",
+                    "rightValue": "Medium",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Medium Match"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-low",
+                    "leftValue": "={{ $json.priority }}",
+                    "rightValue": "Low",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Low Match"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "switch-categorize-012",
+      "name": "Categorize Jobs",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1100, 400],
+      "notes": "Splits jobs into High/Medium/Low priority branches"
+    },
+    {
+      "parameters": { "mode": "combine", "combineBy": "combineAll", "options": {} },
+      "id": "merge-branches-013",
+      "name": "Merge Categorized Jobs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [1320, 400],
+      "notes": "Recombines all priority branches back into a single stream"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "Notification Workflow",
+          "mode": "list",
+          "cachedResultName": "Notification Workflow"
+        },
+        "options": {}
+      },
+      "id": "execute-notify-014",
+      "name": "Hand Off to Notification Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1540, 400],
+      "notes": "IMPORTANT: after importing all 3 workflows, re-select 'Notification Workflow' from the dropdown so the ID resolves correctly"
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger-023",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 800],
+      "notes": "Catches any failure in this workflow"
+    },
+    {
+      "parameters": {
+        "chatId": "123456789",
+        "text": "=⚠️ *Workflow Error — AI Job Analysis*\n\n*Node:* {{ $json.execution.lastNodeExecuted }}\n*Error:* {{ $json.execution.error.message }}\n*Time:* {{ $now.toISO() }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "error-notify-024",
+      "name": "Send Error Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [440, 800],
+      "notes": "Notifies admin via Telegram whenever this workflow fails",
+      "continueOnFail": true,
+      "credentials": {
+        "telegramApi": { "id": "telegram-cred-001", "name": "Telegram account" }
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [[{ "node": "AI Job Analysis", "type": "main", "index": 0 }]]
+    },
+    "AI Job Analysis": {
+      "main": [[{ "node": "Extract Required Skills", "type": "main", "index": 0 }]]
+    },
+    "Extract Required Skills": {
+      "main": [[{ "node": "Compare with User Skills", "type": "main", "index": 0 }]]
+    },
+    "Compare with User Skills": {
+      "main": [[{ "node": "Generate Match Score", "type": "main", "index": 0 }]]
+    },
+    "Generate Match Score": {
+      "main": [[{ "node": "Categorize Jobs", "type": "main", "index": 0 }]]
+    },
+    "Categorize Jobs": {
+      "main": [
+        [{ "node": "Merge Categorized Jobs", "type": "main", "index": 0 }],
+        [{ "node": "Merge Categorized Jobs", "type": "main", "index": 0 }],
+        [{ "node": "Merge Categorized Jobs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Merge Categorized Jobs": {
+      "main": [[{ "node": "Hand Off to Notification Workflow", "type": "main", "index": 0 }]]
+    },
+    "Error Trigger": {
+      "main": [[{ "node": "Send Error Notification", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "meta": { "instanceId": "ai-job-analysis-instance-0001" },
+  "id": "ai-job-analysis-workflow-0001",
+  "tags": [{ "name": "AI" }, { "name": "Job Analysis" }]
+}

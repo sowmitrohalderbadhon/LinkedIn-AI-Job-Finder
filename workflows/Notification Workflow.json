@@ -1,0 +1,298 @@
+{
+  "name": "Notification Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "exec-trigger-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 400],
+      "notes": "Receives the scored & categorized jobs from the 'AI Job Analysis' workflow"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "base": { "__rl": true, "value": "appXXXXXXXXXXXXXX", "mode": "id" },
+        "table": { "__rl": true, "value": "Jobs", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Job Title": "={{ $json.title }}",
+            "Company": "={{ $json.company }}",
+            "Location": "={{ $json.location }}",
+            "Salary": "={{ $json.salary }}",
+            "Match Score": "={{ $json.matchScore }}",
+            "Skills": "={{ $json.requiredSkills.join(', ') }}",
+            "Summary": "={{ $json.aiSummary }}",
+            "URL": "={{ $json.applicationUrl }}",
+            "Status": "={{ $json.status }}",
+            "Date": "={{ $json.postingDate }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "airtable-store-014",
+      "name": "Store into Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [220, 300],
+      "notes": "Saves job record to Airtable base",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableTokenApi": { "id": "airtable-cred-001", "name": "Airtable Personal Access Token" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "__rl": true, "value": "public", "mode": "list" },
+        "table": { "__rl": true, "value": "linkedin_jobs", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "job_title": "={{ $json.title }}",
+            "company": "={{ $json.company }}",
+            "company_url": "={{ $json.companyUrl }}",
+            "location": "={{ $json.location }}",
+            "salary": "={{ $json.salary }}",
+            "employment_type": "={{ $json.employmentType }}",
+            "description": "={{ $json.description }}",
+            "required_skills": "={{ $json.requiredSkills.join(', ') }}",
+            "matched_skills": "={{ $json.matchedSkills.join(', ') }}",
+            "missing_skills": "={{ $json.missingSkills.join(', ') }}",
+            "experience_level": "={{ $json.aiExperienceLevel }}",
+            "match_score": "={{ $json.matchScore }}",
+            "priority": "={{ $json.priority }}",
+            "ai_summary": "={{ $json.aiSummary }}",
+            "application_url": "={{ $json.applicationUrl }}",
+            "posting_date": "={{ $json.postingDate }}",
+            "unique_id": "={{ $json.uniqueId }}",
+            "status": "={{ $json.status }}",
+            "created_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": { "queryReplacement": "ON CONFLICT (unique_id) DO NOTHING" }
+      },
+      "id": "postgres-store-015",
+      "name": "Store into PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [220, 500],
+      "notes": "Persists full job record into PostgreSQL with unique_id conflict handling",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": { "id": "postgres-cred-001", "name": "Postgres account" }
+      }
+    },
+    {
+      "parameters": { "mode": "combine", "combineBy": "combineAll", "options": {} },
+      "id": "merge-storage-016",
+      "name": "Merge Storage Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [440, 400],
+      "notes": "Waits for both Airtable and PostgreSQL writes to complete before notifying"
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": { "__rl": true, "value": "gpt-4o-mini", "mode": "list" },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a helpful career assistant. Write a concise, friendly daily digest summary."
+            },
+            {
+              "role": "user",
+              "content": "=Write a short, engaging summary highlighting the top matching jobs found today. Focus on High priority jobs. Job data: {{ JSON.stringify($json) }}"
+            }
+          ]
+        },
+        "options": { "temperature": 0.5 }
+      },
+      "id": "openai-summary-017",
+      "name": "Generate AI Summary",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.6,
+      "position": [660, 400],
+      "notes": "Generates a friendly digest-style summary for notifications",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": { "id": "openai-cred-001", "name": "OpenAI account" }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegramChatId }}",
+        "text": "=🚀 *New Job Match Found!*\n\n*{{ $json.title }}* at *{{ $json.company }}*\n📍 {{ $json.location }}\n💰 {{ $json.salary }}\n🎯 Match Score: {{ $json.matchScore }}%\n\n{{ $json.aiSummary }}\n\n🔗 Apply: {{ $json.applicationUrl }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram-notify-018",
+      "name": "Send Telegram Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [880, 260],
+      "notes": "Sends top matching jobs to Telegram",
+      "continueOnFail": true,
+      "credentials": {
+        "telegramApi": { "id": "telegram-cred-001", "name": "Telegram account" }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.userEmail }}",
+        "subject": "=New Job Match: {{ $json.title }} at {{ $json.company }} ({{ $json.matchScore }}% match)",
+        "emailType": "html",
+        "message": "=<html><body style=\"font-family:Arial,sans-serif;background:#f4f6f8;padding:20px;\"><div style=\"max-width:600px;margin:auto;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,0.1);\"><div style=\"background:#0A66C2;color:#fff;padding:20px;\"><h2 style=\"margin:0;\">New Job Match Found</h2></div><div style=\"padding:20px;\"><h3 style=\"margin-top:0;\">{{ $json.title }}</h3><p><strong>Company:</strong> {{ $json.company }}</p><p><strong>Location:</strong> {{ $json.location }}</p><p><strong>Salary:</strong> {{ $json.salary }}</p><p><strong>Match Score:</strong> {{ $json.matchScore }}%</p><p>{{ $json.aiSummary }}</p><p><strong>Resume Tips:</strong> {{ $json.resumeImprovements }}</p><a href=\"{{ $json.applicationUrl }}\" style=\"display:inline-block;margin-top:10px;padding:12px 24px;background:#0A66C2;color:#fff;text-decoration:none;border-radius:4px;\">Apply Now</a></div></div></body></html>",
+        "options": {}
+      },
+      "id": "gmail-notify-019",
+      "name": "Send Gmail Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [880, 400],
+      "notes": "Sends a styled HTML email digest via Gmail",
+      "continueOnFail": true,
+      "credentials": {
+        "gmailOAuth2": { "id": "gmail-cred-001", "name": "Gmail account" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v19.0/YOUR_PHONE_NUMBER_ID/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"to\": \"{{ $json.whatsappNumber }}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"body\": \"New Job Match: {{ $json.title }} at {{ $json.company }} ({{ $json.matchScore }}% match). Apply: {{ $json.applicationUrl }}\"\n  }\n}",
+        "options": {}
+      },
+      "id": "whatsapp-notify-020",
+      "name": "Send WhatsApp Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 540],
+      "notes": "Sends job summary and application link via WhatsApp Cloud API",
+      "continueOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": { "id": "whatsapp-cred-001", "name": "WhatsApp Cloud API Token" }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Build final daily report summary object\nconst items = $input.all();\nconst total = items.length;\nconst high = items.filter(i => i.json.priority === 'High').length;\nconst medium = items.filter(i => i.json.priority === 'Medium').length;\nconst low = items.filter(i => i.json.priority === 'Low').length;\n\nreturn [{\n  json: {\n    reportDate: new Date().toISOString(),\n    totalJobsFound: total,\n    highPriority: high,\n    mediumPriority: medium,\n    lowPriority: low,\n    message: `Daily Report: ${total} jobs processed — ${high} High, ${medium} Medium, ${low} Low priority matches.`\n  }\n}];"
+      },
+      "id": "code-daily-report-021",
+      "name": "Generate Daily Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 400],
+      "notes": "Aggregates run statistics into a daily report summary"
+    },
+    {
+      "parameters": {},
+      "id": "noop-end-022",
+      "name": "End",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1320, 400],
+      "notes": "Workflow completion marker"
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger-023",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 800],
+      "notes": "Catches any failure in this workflow"
+    },
+    {
+      "parameters": {
+        "chatId": "123456789",
+        "text": "=⚠️ *Workflow Error — Notification Workflow*\n\n*Node:* {{ $json.execution.lastNodeExecuted }}\n*Error:* {{ $json.execution.error.message }}\n*Time:* {{ $now.toISO() }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "error-notify-024",
+      "name": "Send Error Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [440, 800],
+      "notes": "Notifies admin via Telegram whenever this workflow fails",
+      "continueOnFail": true,
+      "credentials": {
+        "telegramApi": { "id": "telegram-cred-001", "name": "Telegram account" }
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          { "node": "Store into Airtable", "type": "main", "index": 0 },
+          { "node": "Store into PostgreSQL", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Store into Airtable": {
+      "main": [[{ "node": "Merge Storage Results", "type": "main", "index": 0 }]]
+    },
+    "Store into PostgreSQL": {
+      "main": [[{ "node": "Merge Storage Results", "type": "main", "index": 1 }]]
+    },
+    "Merge Storage Results": {
+      "main": [[{ "node": "Generate AI Summary", "type": "main", "index": 0 }]]
+    },
+    "Generate AI Summary": {
+      "main": [
+        [
+          { "node": "Send Telegram Notification", "type": "main", "index": 0 },
+          { "node": "Send Gmail Notification", "type": "main", "index": 0 },
+          { "node": "Send WhatsApp Notification", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Send Telegram Notification": {
+      "main": [[{ "node": "Generate Daily Report", "type": "main", "index": 0 }]]
+    },
+    "Send Gmail Notification": {
+      "main": [[{ "node": "Generate Daily Report", "type": "main", "index": 0 }]]
+    },
+    "Send WhatsApp Notification": {
+      "main": [[{ "node": "Generate Daily Report", "type": "main", "index": 0 }]]
+    },
+    "Generate Daily Report": {
+      "main": [[{ "node": "End", "type": "main", "index": 0 }]]
+    },
+    "Error Trigger": {
+      "main": [[{ "node": "Send Error Notification", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "meta": { "instanceId": "notification-workflow-instance-0001" },
+  "id": "notification-workflow-0001",
+  "tags": [{ "name": "Notifications" }, { "name": "Storage" }]
+}
