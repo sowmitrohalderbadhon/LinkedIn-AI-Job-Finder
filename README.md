@@ -145,7 +145,7 @@ See [docs/SETUP.md](docs/SETUP.md) for the detailed walkthrough.
 # 📷 Screenshots
 
 ### Dashboard Preview
-![Dashboard](assets/Dashboard.png)
+![Dashboard](assets/AI_Job_Analysis.png)
 
 ---
 
